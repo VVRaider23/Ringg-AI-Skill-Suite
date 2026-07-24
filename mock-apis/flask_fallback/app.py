@@ -5,12 +5,16 @@ Day 1 so switching backends is a one-line base-URL change if Beeceptor free-tier
 limits bite mid-eval (PRD R4). PythonAnywhere-ready: no external dependencies
 beyond Flask.
 
-Deterministic failure triggers (so evals are repeatable):
-  phone ending 0000      -> 404 empty cart
+Deterministic triggers (so evals are repeatable):
+  phone ending 0000      -> GET /cart 404 empty cart
   phone ending 7777      -> cart with a Schedule-H item, rx_on_file False
+  phone ending 8888      -> GET /order/status already_purchased True (gate closes call)
+  phone ending 6666      -> GET /order/status cart_state price_changed
+  phone ending 5500      -> POST /order/confirm 500 (alongside cart_id CART-ERR)
   cart_id == CART-ERR    -> 500 on POST
-  coupon_code EXPIRED10  -> valid False
+  coupon_code EXPIRED10  -> /coupon/apply valid False
   cart_id == CART-SLOW   -> delayed response
+Contracts and triggers are mirrored in ../API_CONTRACTS.md and the eval TEST_CARDS.
 """
 
 from flask import Flask, request, jsonify

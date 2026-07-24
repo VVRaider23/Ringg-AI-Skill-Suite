@@ -14,16 +14,21 @@ Both skills read **one** `platform-reference.md` (single source of truth) and th
 same `compliance-packs/india-pharma.md`, so a flow and the tests that attack it can
 never drift from each other or from verified platform facts.
 
-## Status: FINAL v2 — live agent, P0 scenarios proven
+## Status: FINAL v2 — live agent, all P0 proven
 
 Live agent **Pharma Cart Recovery (IN)**, id
-`6fa4b008-03bb-4348-92d9-6f72f1579486`, published. **SC-001 / SC-007 / SC-011 /
-SC-012 / SC-013 / SC-017 PASS** on real test calls (the order-status-gate case
-SC-026 lands once its call is logged — see `results_log.md`). Day-1 dashboard audit
-complete; residual verify-while-building items are listed in `platform/TO_VERIFY.md`.
-Human-owned and never faked: agent IDs, test-call results, the deployed mock URL,
-and `workspace_id` (PRD §5). workspace_id = `9ae2cb74-8ca4-440e-b3e5-276cc469e142`
-(via `GET /workspace`). The only remaining open item is the 2-minute Loom recording.
+`6fa4b008-03bb-4348-92d9-6f72f1579486`, published. **7/7 P0 PASS on real test
+calls: SC-001 / SC-007 / SC-011 / SC-012 / SC-013 / SC-017 plus the order-status
+gate SC-026** (2026-07-24). That is **7 of 25** scenarios executed live; restoring
+the coupon and callback branches (Option A) adds SC-003 / SC-006, taking it to
+**9/25** once VV reports those calls (`TODO(VV)` in `results_log.md`). Day-1
+dashboard audit complete; residual verify-while-building items are in
+`platform/TO_VERIFY.md`. `CHANGE_ORDER_final_submission.md` records the scoped
+change orders and their verification gates — part of the directed-not-delegated
+"how I used AI" evidence. Human-owned and never faked: agent IDs, test-call
+results, the deployed mock URL, and `workspace_id` (PRD §5). workspace_id =
+`9ae2cb74-8ca4-440e-b3e5-276cc469e142` (via `GET /workspace`). The only remaining
+open item is the 2-minute Loom recording.
 
 ## Reviewer — start here
 

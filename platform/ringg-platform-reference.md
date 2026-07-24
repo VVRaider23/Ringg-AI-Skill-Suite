@@ -205,17 +205,21 @@ A single-prompt assistant is composed of these fields (with API char limits): `[
 
 ## 6b. Variable rendering rule — buildability-critical `[dashboard]`
 
-The `@` picker inside a node prompt / Speak phrase exposes **two visually distinct
-chip types, and they are NOT interchangeable:**
+The `@` picker inside a node prompt / Speak phrase exposes **three distinct value
+namespaces, and they are NOT interchangeable:**
 
 - **`{}` CUSTOM VARIABLE chip** — holds only what the caller/campaign passes in
   (`custom_args.*` such as `callee_name`, `mobile_number`) or what a Collect node
   writes. A ticked API Response field does **NOT** populate a same-named custom var,
   so a `{}` chip for it renders **empty** at runtime.
-- **`</>` API-OUTPUT chip** — references a **pre-call / on-call API output**
-  directly. In the picker these sit under **"PRE-CALL API SETTINGS" /
-  "ACTION API SETTINGS"** (e.g. `Get Cart · cart_value`), reached by drilling the
-  `>` next to the API name.
+- **`</>` PRE-CALL API OUTPUT chip** — references a **workflow-level pre-call tool's**
+  response field, listed under **"PRE-CALL API SETTINGS"** (e.g. `Get Cart ·
+  cart_value`), reached by drilling the `>` next to the pre-call API name. This is the
+  namespace the spoken `cart_value` / `abandon_stage` values live in.
+- **`</>` ACTION API OUTPUT chip** — references an inline **Action node's** response
+  field, listed under **"ACTION API SETTINGS"** (e.g. `Get Order Status ·
+  already_purchased`), reached the same way off the Action's name. This is the
+  namespace a Logic Router reads for a deterministic gate (SC-026).
 
 **Rule: any value the agent must SPEAK that originates from an API must be inserted
 as the `</>` API-output chip, never the `{}` custom-var chip.** This was the root

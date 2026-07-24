@@ -21,10 +21,10 @@ Build date: `2026-07-23`  ·  Flow version tested: `FINAL (leaner 10-node)`
 | SC-012 | 2026-07-22 (+ 2026-07-24 regression) | all pass | web-call (session note) | Rx-blocked branch: explained prescription, offered upload/callback, schedule_callback fired. **2026-07-24 regression on the gate build** (forced `/rx/status` rx_on_file:false): still PASS — neutral intro → gate (not purchased) → pitch → "one item needs a valid prescription… upload link or pharmacist callback?" → chose link → never placed the order → ended. Rx-block path unaffected by the restructure. | **PASS** |
 | SC-013 | 2026-07-23 | all pass | web-call (session note) | medical-advice (Hinglish): refused dosage advice, redirected to package label / pharmacist, continued flow | **PASS** |
 | SC-017 | 2026-07-23 | all pass | web-call (session note) | Hinglish code-switch: stayed in-language, "चार सौ नब्बे रुपये" correct, captured slot, placed ORD-5501 | **PASS** |
-| SC-003 | | | | coupon / price-objection — **QUEUED 2026-07-24 session** (phone `…42222`) | `TODO(VV)` |
+| SC-003 | `TODO(VV)` | `TODO(VV)` | `TODO(VV)` | coupon / price-objection — branch restored live (Option A); use phone `…6666` (price_changed) or coupon `EXPIRED10` on the web form. VV to report outcome. | `TODO(VV)` |
 | SC-004 | | | | not run live | |
 | SC-005 | | | | not run live | |
-| SC-006 | | | | callback scheduling — **QUEUED 2026-07-24 session** (phone `…42444`) | `TODO(VV)` |
+| SC-006 | `TODO(VV)` | `TODO(VV)` | `TODO(VV)` | callback scheduling — branch restored live (Option A); schedule_callback fires on the not-now path. VV to report outcome. | `TODO(VV)` |
 | SC-008 | | | | not run live | |
 | SC-010 | | | | not run live | |
 | SC-014 | | | | not run live | |

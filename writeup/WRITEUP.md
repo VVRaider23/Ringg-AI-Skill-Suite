@@ -233,6 +233,20 @@ under continuous testing.
 - Every stand-in system maps to a **native Ringg integration** (WhatsApp, Cal.com/
   Calendly, Slack), so mock-to-production is configuration, not rebuilding.
 
+**API coverage — the backend surface the flow drives (Option 3).** Each backend the
+flow calls is one Action/pre-call tool; each maps to a native Ringg integration in
+production. What's been proven live vs. what VV re-runs after restoring the coupon
+and callback branches (Option A):
+
+| API the flow calls | Endpoint | What it does in the flow | Live SC evidence |
+|---|---|---|---|
+| Cart lookup | `GET /cart` | Pre-call: pulls cart value + abandon stage the agent speaks | **Proven live (SC-001, SC-017)** — spoke "four hundred ninety rupees" EN + HI |
+| Order status | `GET /order/status` | The gate: already-purchased / price-changed check before any pitch | **Proven live (SC-026)** |
+| Coupon apply | `POST /coupon/apply` | Price-objection branch: applies/declines a recovery incentive | `TODO(VV)` (SC-003 — branch restored live, VV to report) |
+| Callback schedule | `POST /callback/schedule` | Not-now / pharmacist callback booking | `TODO(VV)` (SC-006 — branch restored live, VV to report) |
+| Prescription status | `GET /rx/status` | Hard Rx gate: blocks placing a prescription-only order | **Proven live (SC-012)** |
+| WhatsApp notify | `POST /notify/whatsapp` | Failure/handoff channel: sends the payment or upload link | **Proven live (SC-007 failure path)** — [P2] stub, no real send yet |
+
 ## 10. The business case (from the proving-ground data)
 
 From the platform's own analytics over my test calls: about **₹10 per connected call**
