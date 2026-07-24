@@ -22,7 +22,8 @@ SC-012 / SC-013 / SC-017 PASS** on real test calls (the order-status-gate case
 SC-026 lands once its call is logged — see `results_log.md`). Day-1 dashboard audit
 complete; residual verify-while-building items are listed in `platform/TO_VERIFY.md`.
 Human-owned and never faked: agent IDs, test-call results, the deployed mock URL,
-and `workspace_id` (PRD §5) — open items are marked `TODO(VV):`.
+and `workspace_id` (PRD §5). workspace_id = `9ae2cb74-8ca4-440e-b3e5-276cc469e142`
+(via `GET /workspace`). The only remaining open item is the 2-minute Loom recording.
 
 ## Reviewer — start here
 

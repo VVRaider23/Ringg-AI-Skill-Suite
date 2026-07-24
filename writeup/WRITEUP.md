@@ -278,7 +278,7 @@ for that loop.
   `6fa4b008-03bb-4348-92d9-6f72f1579486`
 - **Workspace id:** `9ae2cb74-8ca4-440e-b3e5-276cc469e142` ("Vibudh Vishal's Workspace", from `GET /workspace`)
 - **Mock system URL:** `https://flaskfallback.vercel.app` (always-on Vercel deploy, public)
-- **Repo:** `TODO(VV): repo link`
+- **Repo:** `https://github.com/VVRaider23/Ringg-AI-Skill-Suite` (public)
 - **Sample recordings:** from History (happy path, order-failure test, prescription
   block at minimum)
 - **Loom (2 min):** `TODO(VV): Loom link` — ends on the History / Analytics data screen
