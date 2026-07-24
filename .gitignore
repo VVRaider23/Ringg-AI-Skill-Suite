@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Vercel (local link + build output; contains project/org ids)
+.vercel/
+
+# Environment / secrets — never commit
+*.env
+.env*
+!.env.example
+
+# Claude Code local overrides (machine-specific, may capture commands)
+.claude/settings.local.json
+
+# macOS
+.DS_Store
+
+# Logs
+*.log
+requests.log

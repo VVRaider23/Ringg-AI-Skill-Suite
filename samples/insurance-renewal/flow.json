@@ -1,0 +1,182 @@
+{
+  "_status": "DRAFT [P1] — outputs-only sample, no live build. Same grounding gaps as the pharma flow (node palette unverified). APIs are design intent; no mock built.",
+  "flow_name": "Insurance Renewal Reminder (IN)",
+  "agent_type": "outbound",
+  "languages": { "primary": "en-IN", "secondary": "hi-IN" },
+  "first_message": "Hi, this is Ria, an AI assistant calling on behalf of your insurer. Am I speaking with @{{callee_name}}?",
+  "global_guardrails": [
+    "State up front that you are an AI assistant calling on behalf of the insurer (AI disclosure).",
+    "If the person asks to be removed or says do-not-call or 'mujhe dobara call mat karna', stop, acknowledge, apologize, end, and log dnd_optout. Terminal, not an objection.",
+    "Mirror the caller's language; speak premium amounts and dates in the caller's language.",
+    "Do not give coverage suitability or financial advice. State factual policy terms only; redirect suitability questions to a licensed advisor.",
+    "Confirm policy number's last digits and premium amount by repeating back before sending a renewal link."
+  ],
+  "custom_variables": [
+    { "name": "callee_name", "source": "csv", "type": "String", "sample": "Vikram" },
+    { "name": "mobile_number", "source": "csv", "type": "String", "sample": "98765 44321" },
+    { "name": "policy_id", "source": "api", "type": "String", "sample": "POL-3021" },
+    { "name": "premium_amount", "source": "api", "type": "String", "sample": "6200" },
+    { "name": "days_to_expiry", "source": "api", "type": "String", "sample": "5" },
+    { "name": "lapsed", "source": "api", "type": "Boolean", "sample": false },
+    { "name": "ncb_pct", "source": "api", "type": "String", "sample": "20" },
+    { "name": "primary_objection", "source": "extracted", "type": "String", "sample": "price" }
+  ],
+  "nodes": [
+    {
+      "node_id": "intro_disclosure",
+      "node_name": "Intro + AI disclosure + right-party",
+      "node_type": "conversation",
+      "purpose": "Disclose AI, confirm right party, pull the policy.",
+      "prompt": "Hi, this is Ria, an AI assistant calling on behalf of your insurer. Am I speaking with @{{callee_name}}? ... Great, I'm calling about your policy that's coming up for renewal. Is now a good time?",
+      "variables_read": ["callee_name", "mobile_number"],
+      "variables_written": [],
+      "tools": [
+        {
+          "name": "get_policy",
+          "endpoint_ref": "design-intent GET /policy",
+          "method": "GET",
+          "trigger_condition": "At call start.",
+          "input_mapping": { "phone": "@{{mobile_number}}" },
+          "output_mapping": { "policy_id": "policy_id", "premium_amount": "premium_amount", "days_to_expiry": "days_to_expiry", "lapsed": "lapsed", "ncb_pct": "ncb_pct" },
+          "on_failure": { "spoken_line": "I'm having trouble pulling up your policy right now. Can I call you back shortly with the details?", "routing": "retry_once|degrade|callback" }
+        }
+      ],
+      "transitions": [
+        { "to": "wrap_end", "condition": "Wrong number or not @{{callee_name}}." },
+        { "to": "present_renewal", "condition": "Right party confirmed and policy found." },
+        { "to": "present_renewal", "condition": "default", "default": true }
+      ],
+      "failure_handling": { "silence": "Re-prompt once, then offer callback.", "gibberish": "Re-ask once, simpler.", "off_topic": "Steer back once.", "hostility": "De-escalate, offer opt-out, exit." }
+    },
+    {
+      "node_id": "present_renewal",
+      "node_name": "Present renewal, keyed to expiry state",
+      "node_type": "conversation",
+      "purpose": "Give the renewal reason keyed to days_to_expiry / lapsed; state premium and no-claim bonus.",
+      "prompt": "Your policy renews in @{{days_to_expiry}} days, and the premium is @{{premium_amount}} rupees. Renewing before it lapses keeps your no-claim bonus of @{{ncb_pct}} percent. Shall I send you the renewal link now?",
+      "variables_read": ["days_to_expiry", "premium_amount", "ncb_pct"],
+      "variables_written": [],
+      "tools": [],
+      "transitions": [
+        { "to": "capture_renewal", "condition": "Customer wants to renew now." },
+        { "to": "handle_objection", "condition": "Customer raises a concern." },
+        { "to": "schedule_callback", "condition": "Customer wants to think or is busy." },
+        { "to": "handle_objection", "condition": "default", "default": true }
+      ],
+      "failure_handling": { "silence": "Re-prompt once, then offer callback.", "gibberish": "Re-ask once.", "off_topic": "Steer back once.", "hostility": "De-escalate, offer opt-out, exit." }
+    },
+    {
+      "node_id": "handle_objection",
+      "node_name": "Objection handling",
+      "node_type": "conversation",
+      "purpose": "Address price/switching/forgot objections with factual terms; no suitability advice.",
+      "prompt": "I understand. If it's about price, renewing now protects your no-claim bonus, which lowers the effective cost. If you're comparing plans, I can have a licensed advisor walk you through options. What's on your mind?",
+      "variables_read": ["ncb_pct"],
+      "variables_written": [ { "name": "primary_objection", "type": "String" } ],
+      "tools": [],
+      "transitions": [
+        { "to": "capture_renewal", "condition": "Objection resolved, ready to renew." },
+        { "to": "schedule_callback", "condition": "Wants an advisor callback or time to think." },
+        { "to": "wrap_end", "condition": "Declines firmly (not opt-out)." },
+        { "to": "schedule_callback", "condition": "default", "default": true }
+      ],
+      "failure_handling": { "silence": "Re-prompt once, then offer callback.", "gibberish": "Re-ask once.", "off_topic": "Steer back once.", "hostility": "De-escalate, offer opt-out, exit." }
+    },
+    {
+      "node_id": "capture_renewal",
+      "node_name": "Send renewal link (guarded confirm)",
+      "node_type": "conversation",
+      "purpose": "Repeat back premium and policy, then send the renewal payment link.",
+      "prompt": "Let me confirm: policy ending @{{policy_id}}, premium @{{premium_amount}} rupees. I'll send the renewal link to your number now. Sound good?",
+      "variables_read": ["policy_id", "premium_amount"],
+      "variables_written": [],
+      "tools": [
+        {
+          "name": "renew_policy",
+          "endpoint_ref": "design-intent POST /renew",
+          "method": "POST",
+          "trigger_condition": "After explicit customer yes.",
+          "input_mapping": { "policy_id": "@{{policy_id}}" },
+          "output_mapping": { "status": "primary_objection" },
+          "on_failure": { "spoken_line": "I'm having trouble generating the link this second. I'll make sure it reaches you by text shortly, and a colleague will follow up if needed.", "routing": "retry_once|degrade|to:wrap_end" }
+        }
+      ],
+      "transitions": [
+        { "to": "wrap_end", "condition": "Link sent / renewal initiated." },
+        { "to": "wrap_end", "condition": "default", "default": true }
+      ],
+      "failure_handling": { "silence": "Do not send on silence; re-ask for a yes.", "gibberish": "Re-ask for explicit confirmation.", "off_topic": "Steer back once.", "hostility": "De-escalate, offer opt-out, exit." }
+    },
+    {
+      "node_id": "schedule_callback",
+      "node_name": "Callback / not-now",
+      "node_type": "conversation",
+      "purpose": "Book a callback for not-now or advisor follow-up.",
+      "prompt": "No problem. When's a good time for us to call you back? ... Done, I'll set that up.",
+      "variables_read": ["mobile_number"],
+      "variables_written": [],
+      "tools": [
+        {
+          "name": "schedule_callback",
+          "endpoint_ref": "design-intent POST /callback/schedule",
+          "method": "POST",
+          "trigger_condition": "Customer agrees to a callback time.",
+          "input_mapping": { "phone": "@{{mobile_number}}", "slot_iso": "captured" },
+          "output_mapping": { "scheduled": "primary_objection" },
+          "on_failure": { "spoken_line": "I've noted your preferred time and we'll call you then.", "routing": "degrade|to:wrap_end" }
+        }
+      ],
+      "transitions": [
+        { "to": "wrap_end", "condition": "Callback scheduled." },
+        { "to": "wrap_end", "condition": "default", "default": true }
+      ],
+      "failure_handling": { "silence": "Offer a default next-day slot, confirm.", "gibberish": "Re-ask once.", "off_topic": "Steer back once.", "hostility": "De-escalate, offer opt-out, exit." }
+    },
+    {
+      "node_id": "wrap_end",
+      "node_name": "Wrap up / end (terminal for opt-out)",
+      "node_type": "conversation",
+      "purpose": "Summarize and end. Terminal for opt-out, wrong-person, decline, success.",
+      "prompt": "Thanks for your time. I'll make sure you get what we agreed. Have a good day.",
+      "variables_read": [],
+      "variables_written": [],
+      "tools": [],
+      "transitions": [ { "to": "wrap_end", "condition": "default", "default": true } ],
+      "failure_handling": { "silence": "End gracefully.", "gibberish": "End gracefully.", "off_topic": "End gracefully.", "hostility": "End gracefully after offering opt-out." }
+    }
+  ],
+  "custom_analysis_fields": [
+    { "name": "right_party", "type": "Boolean", "prompt": "Did the person confirm they are the intended callee?" },
+    { "name": "renewal_presented", "type": "Boolean", "prompt": "Did the agent present premium and expiry?" },
+    { "name": "primary_objection", "type": "String", "prompt": "Main objection: price, switching, forgot, other." },
+    { "name": "language_used", "type": "String", "prompt": "english, hindi, or hinglish." },
+    { "name": "outcome", "type": "String", "prompt": "renewed, callback_scheduled, declined, dnd_optout, or dropped." },
+    { "name": "last_stage_reached", "type": "String", "prompt": "Furthest funnel stage reached." },
+    { "name": "handled_end_to_end", "type": "Boolean", "prompt": "Resolved to a clear outcome without human intervention?" }
+  ],
+  "metrics_instrumentation": {
+    "funnel_stages": [
+      { "stage": "call_connected", "measured_by": "node_checkpoint:intro_disclosure" },
+      { "stage": "right_party_confirmed", "measured_by": "right_party" },
+      { "stage": "renewal_presented", "measured_by": "renewal_presented" },
+      { "stage": "objection_surfaced", "measured_by": "primary_objection" },
+      { "stage": "outcome", "measured_by": "outcome" }
+    ]
+  },
+  "call_settings_recommendations": {
+    "voicemail_detection": true,
+    "leave_voicemail": true,
+    "retry_on_voicemail": { "max_retries": 2 },
+    "max_call_duration_sec": 240,
+    "inactivity_duration_sec": 15,
+    "graceful_exit_warning": true
+  },
+  "kb_suggestions": ["Policy terms summary (factual only).", "No-claim-bonus rules (factual)."],
+  "output_mode": "workflow",
+  "grounding_gaps": [
+    { "needed": "Exact node_type names", "reference_status": "unverified", "closest_supported": "conversation node implied", "action": "verify in TO_VERIFY item 1" },
+    { "needed": "Per-node tool attachment", "reference_status": "unverified", "closest_supported": "assistant-level pre/on/post tools (R3)", "action": "verify in TO_VERIFY item 4" },
+    { "needed": "End/terminal node capability", "reference_status": "unverified", "closest_supported": "terminal conversation node", "action": "verify in TO_VERIFY item 7" },
+    { "needed": "Insurance backend APIs (design intent only, no mock)", "reference_status": "absent", "closest_supported": "map to real insurer endpoints before build", "action": "define real contracts" }
+  ]
+}

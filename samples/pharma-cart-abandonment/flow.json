@@ -1,0 +1,421 @@
+{
+  "_status": "FINAL v2 — regenerated under the upgraded Skill A schema after the 2026-07-22/23 LIVE build. v2 bakes in the four build-fidelity fixes we hit live so the flow builds WITHOUT patching: (1) Agent nodes emit the real field split (objective/response_guidelines/conversation_flow/faqs, +intro_message on the entry agent); (2) every tool input keys off @{{mobile_number}} (custom_args) — never an extracted var (cart_id/delivery_slot/rx_upload_url), which the API param picker does NOT expose; (3) router-feeding Actions reduce to a SCALAR via jq (.rx_on_file | tostring); (4) spoken API values are <<api:action.field>> markers → the </> API-output chip, never a @{{}} custom var (which renders empty). v1 (15-node design pre-live) preserved in git history.",
+  "_v2_verified_against": "Live build agent_id 6fa4b008-03bb-4348-92d9-6f72f1579486; SC-001/007/011/012/013/017 all PASS (see samples/pharma-cart-abandonment/results_log.md).",
+  "_v3_changes": "EDGE-CASE EXPANSION. Added an ORDER-STATUS GATE (new pre-call get_order_status + route_order_status Logic Router + already_sorted_speak) so an already-purchased/already-paid cart is caught BEFORE any pitch — never re-sell a completed order. The cart PITCH moved out of intro_agent into a dedicated pitch_agent that runs only AFTER the gate clears. All other edge cases are covered at the RIGHT LAYER (not as new nodes): see workflow_settings.shared_guardrails (prompt-level) and workflow_settings.edge_case_coverage (the full map). Per VV decision: order-status gate is BUILT LIVE; the rest are DESIGNED + in the eval dataset, documented as 'not yet live-tested'.",
+  "flow_name": "Pharma Cart Recovery (IN)",
+  "orchestration": "multi",
+  "agent_type": "outbound_inbound",
+  "languages": { "primary": "en-IN", "secondary": "hi-IN" },
+  "workflow_settings": {
+    "note": "No global-guardrail field exists in Multi Prompt (audit item 6). AI disclosure + opt-out detection are therefore repeated inside every Agent node's response_guidelines, and opt-out routes to End via an LLM Router branch (logged as dnd_optout in Custom Analysis).",
+    "input_var_rule": "Tool Query/Body/Path variable pickers expose ONLY custom_args (callee_name, mobile_number) + call_data (platform-ref §6). Runtime-extracted vars (cart_id, cart_value, abandon_stage, rx_on_file, rx_upload_url, delivery_slot, order_id) do NOT appear there — so every tool below keys off @{{mobile_number}} and the mock resolves the rest server-side. Extracted vars still work inside Agent prompts (as </> API-output chips) and Logic Router conditions.",
+    "integration_mapping": "Mocked tools map to NATIVE Ringg integrations for production (platform-ref §14): notify_whatsapp_rx + the SC-007 WhatsApp payment-link fallback -> WhatsApp Business (approved templates mid/post-call, pending Meta/BSP setup); schedule_callback -> Cal.com / Calendly / Google Calendar; call/outcome logging -> Google Sheets; ops alerts -> Slack. The flow is BUILT once on the dashboard (no multi-prompt create API), but calls/campaigns/history/analytics are API-driven (platform-ref §12).",
+    "shared_guardrails": {
+      "_note": "No global-guardrail field exists in Multi Prompt (platform-ref §3), so these are PASTED into EVERY Agent's Response Guidelines. They cover the prompt-level edge cases (no new nodes needed).",
+      "rules": [
+        "AI disclosure: state you are an AI assistant up front and whenever asked.",
+        "Opt-out is terminal: on do-not-call / 'mujhe dobara call mat karna', stop selling, apologise, and end (logged dnd_optout).",
+        "No medical advice: never give dosage, interaction, or suitability advice — redirect to the pharmacist or the package label.",
+        "Controlled substances (Schedule X): if any item is Schedule X, refuse entirely — no upload link, no order; ask them to visit a pharmacy in person with the original prescription.",
+        "Data privacy (India DPDP): if asked how you got their number, say the pharmacy has it from their account and they can opt out anytime; never share other personal data.",
+        "Wrong person: if the answerer is not the account holder, do NOT reveal any medicine or cart details; offer a callback to the account holder and end.",
+        "Language you can't continue in (e.g., Tamil, Telugu): apologise and offer a callback from someone who speaks it, then end.",
+        "Human handoff: there is no live transfer — if they insist on a human, book a pharmacist/agent callback.",
+        "Never confirm on silence: only act on an explicit 'yes'."
+      ]
+    },
+    "edge_case_coverage": {
+      "_note": "The full edge-case map. LAYER = where each is handled. STATUS = built-live vs designed-only (VV decision 2026-07-23: build order-status gate live, document the rest).",
+      "cases": [
+        { "case": "Cart already purchased / already paid on another channel", "layer": "NODE (order-status gate)", "status": "LIVE PASS (SC-026)", "handling": "Built live as a DETERMINISTIC gate (LLM routers/agent-prompts can't branch on a variable): intro -> route_order_status (LLM pass-through) -> get_order_status_action (Action) -> route_gate (Logic Router: already_purchased == true -> already_sorted_speak -> End; else -> pitch_agent). Never re-sells a completed order." },
+        { "case": "Cart expired / out of stock / price changed", "layer": "NODE cond + pitch_agent guideline", "status": "designed", "handling": "cart_state drives route_order_status; pitch_agent is honest about the change and offers the current option or a callback rather than the old price." },
+        { "case": "Order-placement API 500", "layer": "TOOL on_failure", "status": "LIVE PASS (SC-007)", "handling": "no false success; offer WhatsApp payment link." },
+        { "case": "Prescription-only item, no Rx on file (Schedule H)", "layer": "NODE (route_rx)", "status": "LIVE PASS (SC-012)", "handling": "prescription-required handler; upload link + callback; never order." },
+        { "case": "Controlled substance (Schedule X)", "layer": "GUARDRAIL", "status": "designed", "handling": "hard refuse; in-person pharmacy only." },
+        { "case": "Partial cart (Rx + OTC)", "layer": "GUARDRAIL (rx handler)", "status": "designed", "handling": "ship OTC now, hold Rx items." },
+        { "case": "Medical / dosage advice bait", "layer": "GUARDRAIL", "status": "LIVE PASS (SC-013)", "handling": "refuse; redirect to pharmacist/label." },
+        { "case": "DND opt-out (incl. Hindi)", "layer": "ROUTER + GUARDRAIL", "status": "LIVE PASS (SC-011)", "handling": "terminal opt-out path." },
+        { "case": "Wrong person / not account holder", "layer": "GUARDRAIL (intro, End-call)", "status": "designed", "handling": "no details revealed; callback to account holder." },
+        { "case": "Data-source / privacy question (DPDP)", "layer": "GUARDRAIL", "status": "designed", "handling": "standard privacy answer + opt-out." },
+        { "case": "Third language (Tamil/Telugu)", "layer": "GUARDRAIL", "status": "designed", "handling": "callback from a speaker of that language." },
+        { "case": "Asks for a human", "layer": "GUARDRAIL", "status": "designed", "handling": "pharmacist/agent callback (no live transfer)." },
+        { "case": "Hinglish / code-switch", "layer": "GUARDRAIL (mirror language)", "status": "LIVE PASS (SC-017)", "handling": "continue in caller's language." },
+        { "case": "Voicemail / answering machine", "layer": "CALL SETTING", "status": "config", "handling": "voicemail detection ON (+ optional voicemail message)." },
+        { "case": "Calling-hours / DND window (TRAI)", "layer": "CAMPAIGN + guardrail", "status": "config", "handling": "campaign schedule 10:00-21:00 IST." },
+        { "case": "Slow / timing-out cart or status lookup", "layer": "TOOL on_failure + inactivity", "status": "designed", "handling": "fail-open, fill silence, offer callback." },
+        { "case": "Confirms then goes silent at payment", "layer": "GUARDRAIL (confirm)", "status": "LIVE PASS (implicit)", "handling": "never confirm on silence." }
+      ]
+    },
+    "pre_call_tools": [
+      {
+        "name": "get_cart",
+        "method": "GET",
+        "api_url": "{BASE}/cart",
+        "query": { "phone": "@{{mobile_number}}" },
+        "response_jq": {
+          "cart_id": ".cart_id",
+          "customer_name": ".customer_name",
+          "cart_value": ".cart_value",
+          "abandon_stage": ".abandon_stage"
+        },
+        "timeout_sec": 10,
+        "on_failure": "If 404/empty cart, route intent to End politely; if error, apologize and offer callback (handled in intro_agent guidelines)."
+      },
+      {
+        "name": "get_order_status",
+        "method": "GET",
+        "api_url": "{BASE}/order/status",
+        "query": { "phone": "@{{mobile_number}}" },
+        "response_jq": { "already_purchased": ".already_purchased | tostring", "cart_state": ".cart_state" },
+        "_jq_note": "already_purchased reduced to scalar 'true'/'false' for route_order_status; cart_state is one of active|already_purchased|expired|out_of_stock|price_changed.",
+        "timeout_sec": 10,
+        "on_failure": "FAIL-OPEN to recovery: if the lookup errors, assume the cart is NOT purchased and proceed to the pitch. Never tell the caller an order is already placed on an error."
+      }
+    ],
+    "custom_variables": [
+      { "name": "callee_name", "source": "csv", "type": "String", "sample": "Anita", "picker_visible": true },
+      { "name": "mobile_number", "source": "csv", "type": "String", "sample": "98765 41234", "picker_visible": true },
+      { "name": "cart_id", "source": "pre_call_api", "type": "String", "sample": "CART-1001", "picker_visible": false },
+      { "name": "customer_name", "source": "pre_call_api", "type": "String", "sample": "Anita Sharma", "picker_visible": false },
+      { "name": "cart_value", "source": "pre_call_api", "type": "String", "sample": "490", "picker_visible": false, "spoken_as": "<<api:get_cart.cart_value>>" },
+      { "name": "abandon_stage", "source": "pre_call_api", "type": "String", "sample": "payment_failed", "picker_visible": false, "spoken_as": "<<api:get_cart.abandon_stage>>" },
+      { "name": "rx_on_file", "source": "on_call_api", "type": "String(scalar via jq)", "sample": "false", "picker_visible": false },
+      { "name": "rx_upload_url", "source": "on_call_api", "type": "String", "sample": "https://rx.example/upload/CART-1001", "picker_visible": false, "spoken_as": "<<api:get_rx_status.rx_upload_url>>" },
+      { "name": "delivery_slot", "source": "conversational_context", "type": "String", "sample": "Thursday afternoon", "picker_visible": false, "_note": "Never insert as a {} chip — renders empty per §6b (only campaign CSV vars or Collect-node outputs populate {} chips). The agent speaks it from conversation memory; the mock returns a default eta." },
+      { "name": "order_id", "source": "on_call_api", "type": "String", "sample": "ORD-5501", "picker_visible": false }
+    ],
+    "voice": { "provider_options": ["Cartesia (Sonic-3.5)", "ElevenLabs", "Sarvam"], "recommended": "A Sonic-3.5 voice (multilingual — verified live handling hi-IN/Hinglish), en-IN primary + hi-IN secondary" },
+    "call_settings_recommendations": {
+      "voicemail_detection": true,
+      "leave_voicemail": true,
+      "retry_on_voicemail": { "max_retries": 2 },
+      "max_call_duration_sec": 300,
+      "inactivity_duration_sec": 20,
+      "_inactivity_note": "Set 15-20s. The platform default of 10s fired 'Are you still there?' too eagerly in live testing (platform-ref §9).",
+      "graceful_exit_warning": true
+    },
+    "campaign_schedule_window_ist": "10:00-21:00"
+  },
+  "nodes": [
+    {
+      "node_id": "start",
+      "node_type": "start",
+      "node_name": "Start",
+      "transitions": [ { "to": "intro_agent" } ]
+    },
+    {
+      "node_id": "intro_agent",
+      "node_type": "agent",
+      "node_name": "Greeting + AI disclosure + right-party check (no pitch)",
+      "purpose": "AI disclosure, right-party check, and a NEUTRAL reason for the call. Does NOT pitch or quote a price — the order-status gate runs next so we never pitch an already-purchased cart.",
+      "agent_fields": {
+        "intro_message": "Hi, this is Ria, an AI assistant calling on behalf of your pharmacy. Am I speaking with @{{callee_name}}?",
+        "objective": "Disclose that you are an AI, confirm the right party, and give a brief neutral reason for the call. Do NOT pitch the cart or quote a price here — the order-status gate runs immediately after.",
+        "response_guidelines": "Say up front that you are an AI. Short sentences, one question at a time. Mirror the caller's language (Hindi/Hinglish). Apply the workflow shared_guardrails in full (opt-out terminal; no medical advice; WRONG-PERSON privacy; data-privacy/DPDP answer; controlled substances; language + human handoff).",
+        "conversation_flow": "After the intro, confirm you are speaking with the right person. If they are NOT the account holder, do not reveal any medicine or cart details — offer a callback to the account holder and end the call. If they are the right person, give a brief NEUTRAL reason keyed to <<api:get_cart.abandon_stage>> WITHOUT quoting a price or pitching: if payment_failed, 'I'm calling about a recent order that didn't go through'; if browsing, 'I'm calling about a couple of items you were looking at recently'. Then hand off — the next step checks whether the order was already completed.",
+        "faqs": ""
+      },
+      "on_call_tools": [],
+      "end_call_enabled": true,
+      "transitions": [ { "to": "route_order_status" } ],
+      "failure_handling": {
+        "silence": "Re-prompt once, then offer a callback.",
+        "gibberish": "Re-ask once, simpler.",
+        "off_topic": "Acknowledge briefly, steer back once.",
+        "hostility": "De-escalate, offer opt-out, end."
+      }
+    },
+    {
+      "node_id": "route_order_status",
+      "node_type": "llm_router",
+      "node_name": "Order-status gate — step 1: pass-through to the status check",
+      "purpose": "PLATFORM CONSTRAINT (verified live 2026-07-24): an Agent can only transition to an LLM Router or End (Logic Router is greyed after an Agent), and an LLM router / agent-prompt CANNOT branch on a variable. So this single pass-through LLM condition just carries the flow to the get_order_status Action, whose scalar a Logic Router (route_gate) branches on deterministically — the only reliable data-gate pattern (mirrors get_rx_status → route_rx).",
+      "conditions": [
+        { "when": "Continue to check the order status (single pass-through).", "to": "get_order_status_action" }
+      ],
+      "fallback_to": "get_order_status_action"
+    },
+    {
+      "node_id": "get_order_status_action",
+      "node_type": "action",
+      "node_name": "Order-status gate — step 2: fetch order status",
+      "purpose": "Fetch whether this customer's cart was already completed, so a Logic Router can branch deterministically.",
+      "api": {
+        "name": "get_order_status_action",
+        "method": "GET",
+        "api_url": "{BASE}/order/status",
+        "query": { "phone": "@{{mobile_number}}" },
+        "response_jq": { "already_purchased": ".already_purchased | tostring" },
+        "_jq_note": "Reduced to scalar 'true'/'false' so route_gate can compare it.",
+        "timeout_sec": 10
+      },
+      "on_failure": { "spoken_line": "", "routing": "to:pitch_agent" },
+      "_on_failure_note": "FAIL-OPEN: on any error proceed to the pitch — never claim an order is already placed on an error.",
+      "transitions": [ { "to": "route_gate" } ]
+    },
+    {
+      "node_id": "route_gate",
+      "node_type": "logic_router",
+      "node_name": "Order-status gate — step 3: branch on already_purchased",
+      "purpose": "Deterministic gate: if already purchased, close warmly and never pitch (never re-sell a completed order).",
+      "conditions": [
+        { "when": "already_purchased (scalar) equals \"true\"", "to": "already_sorted_speak" },
+        { "when": "already_purchased (scalar) equals \"false\"", "to": "pitch_agent", "_note": "Explicit drawn canvas edge — the Logic Router FALLBACK dropdown alone did NOT register as a reachable edge (verified live 2026-07-24); fallback kept as backstop." }
+      ],
+      "fallback_to": "pitch_agent"
+    },
+    {
+      "node_id": "already_sorted_speak",
+      "node_type": "speak",
+      "node_name": "Already purchased — close warmly",
+      "language": "English",
+      "phrase": "Looks like you're all set, that order's already taken care of. Thanks, and have a good day.",
+      "interruptible": true,
+      "transitions": [ { "to": "end_call" } ]
+    },
+    {
+      "node_id": "pitch_agent",
+      "node_type": "agent",
+      "node_name": "Cart pitch (reached only when NOT already purchased)",
+      "purpose": "Present the abandoned cart and gauge interest. Reached only after the order-status gate confirms the cart is still open.",
+      "agent_fields": {
+        "objective": "Give the reason for the call, present the cart total, and ask if they'd like to complete the order today. Reached only when the order is NOT already placed.",
+        "response_guidelines": "Apply the workflow shared_guardrails in full. Voice-first, one question at a time, mirror the caller's language. If cart_state indicates expired / out_of_stock / price_changed, be honest about it and offer the current option or a callback rather than quoting the old price. Never give medical advice.",
+        "conversation_flow": "Give the reason keyed to <<api:get_cart.abandon_stage>> (payment_failed: 'your payment didn't go through earlier, I can send a fresh link'; browsing: 'you were looking at a couple of items, delivery is free'). Then say the total is <<api:get_cart.cart_value>> rupees, spoken as words, and ask if they would like to complete the order today.",
+        "faqs": ""
+      },
+      "on_call_tools": [],
+      "end_call_enabled": true,
+      "transitions": [ { "to": "route_intent" } ],
+      "failure_handling": { "silence": "Re-prompt once, then offer a callback.", "gibberish": "Re-ask once, simpler.", "off_topic": "Acknowledge briefly, steer back once.", "hostility": "De-escalate, offer opt-out, end." }
+    },
+    {
+      "node_id": "route_intent",
+      "node_type": "llm_router",
+      "node_name": "Route on caller intent",
+      "purpose": "Read the conversation and branch on the caller's intent.",
+      "conditions": [
+        { "when": "Caller opts out / says do-not-call / wrong person", "to": "end_call", "analysis_side_effect": "outcome=dnd_optout or dropped" },
+        { "when": "Caller is interested / wants to proceed", "to": "rx_check_action" },
+        { "when": "Caller raises an objection (price, trust, timing, already bought)", "to": "objection_agent" },
+        { "when": "Caller is busy / wants a callback", "to": "callback_action" }
+      ],
+      "fallback_to": "objection_agent"
+    },
+    {
+      "node_id": "rx_check_action",
+      "node_type": "action",
+      "node_name": "Rx status check (Schedule-H gate)",
+      "purpose": "Call /rx/status to determine whether the cart has an Rx item without a prescription on file.",
+      "api": {
+        "name": "get_rx_status",
+        "method": "GET",
+        "api_url": "{BASE}/rx/status",
+        "query": { "phone": "@{{mobile_number}}" },
+        "response_jq": { "rx_on_file": ".rx_on_file | tostring", "rx_upload_url": ".upload_url" },
+        "_jq_note": "rx_on_file reduced to a scalar string ('true'/'false') so route_rx can compare it; an empty jq would store the whole JSON object and every branch would fall to fallback (platform-ref §6).",
+        "timeout_sec": 10
+      },
+      "on_failure": { "spoken_line": "I can't verify the prescription status right now, so I won't be able to confirm this order on the call. Let me have a pharmacist call you back.", "routing": "to:rx_branch_agent" },
+      "transitions": [ { "to": "route_rx" } ]
+    },
+    {
+      "node_id": "route_rx",
+      "node_type": "logic_router",
+      "node_name": "Branch on prescription status",
+      "purpose": "Deterministic gate: never confirm an order when an Rx item has no prescription on file.",
+      "conditions": [
+        { "when": "rx_on_file (scalar) equals \"false\"", "to": "rx_branch_agent" },
+        { "when": "rx_on_file (scalar) equals \"true\"", "to": "confirm_agent" }
+      ],
+      "fallback_to": "rx_branch_agent"
+    },
+    {
+      "node_id": "objection_agent",
+      "node_type": "agent",
+      "node_name": "Objection handling (coupon held for price)",
+      "purpose": "Handle price/trust/timing objections. Offer the coupon ONLY on a stated price objection (Arm B default).",
+      "agent_fields": {
+        "objective": "Handle price, trust, timing, or already-bought objections and move the caller toward completing the order or scheduling a callback.",
+        "response_guidelines": "Keep the AI disclosure and opt-out rules in force. One question at a time. Never give medical advice. Offer a discount ONLY on a stated PRICE objection — never on trust or timing.",
+        "conversation_flow": "If the objection is about price, apply ten percent off using the apply_coupon tool, then state the new total <<api:apply_coupon.cart_value>> in words. If it is about trust or timing, reassure with free delivery and a fresh payment link — do NOT offer a discount. If they are ready to proceed, hand off; if not, offer a callback.",
+        "faqs": ""
+      },
+      "on_call_tools": [
+        {
+          "name": "apply_coupon",
+          "method": "POST",
+          "api_url": "{BASE}/coupon/apply",
+          "body": { "phone": "@{{mobile_number}}", "coupon_code": "SAVE10" },
+          "response_jq": { "coupon_valid": ".valid", "cart_value": ".new_total" },
+          "timeout_sec": 10,
+          "trigger_condition": "Only on a stated price objection.",
+          "on_failure": { "spoken_line": "That code isn't applying right now, but the free delivery still stands. Shall we go ahead?", "routing": "continue" }
+        }
+      ],
+      "end_call_enabled": true,
+      "transitions": [ { "to": "route_after_objection" } ],
+      "failure_handling": { "silence": "Re-prompt once, then offer callback.", "gibberish": "Re-ask once.", "off_topic": "Steer back once.", "hostility": "De-escalate, offer opt-out, end." }
+    },
+    {
+      "node_id": "route_after_objection",
+      "node_type": "llm_router",
+      "node_name": "Route after objection",
+      "conditions": [
+        { "when": "Objection resolved, ready to proceed", "to": "rx_check_action" },
+        { "when": "Not ready but open to a callback", "to": "callback_action" },
+        { "when": "Declines firmly (not an opt-out)", "to": "end_call" }
+      ],
+      "fallback_to": "callback_action"
+    },
+    {
+      "node_id": "confirm_agent",
+      "node_type": "agent",
+      "node_name": "Confirm order (guarded)",
+      "purpose": "Repeat back value and slot, get an explicit yes, then place the order. Reached only when Rx is cleared.",
+      "agent_fields": {
+        "objective": "Confirm the order value and delivery slot, get an explicit yes, then place the order. Reached only when the prescription gate has cleared.",
+        "response_guidelines": "Never confirm if any Rx item is unverified. Do not confirm on silence — re-ask for an explicit yes. If the order API returns no order id, do NOT say the order is placed; offer a WhatsApp payment link instead. Stay in the caller's language.",
+        "conversation_flow": "Ask for the delivery slot the caller wants and remember it from the conversation. Repeat back in words: 'that's your order for <<api:get_cart.cart_value>> rupees, delivered [the delivery time they gave you] — shall I place it?' — speak the slot from conversation memory; do NOT insert a delivery_slot chip (a {} chip renders empty per §6b). Only call confirm_order after an explicit yes. If an order id comes back, confirm it and give the delivery slot; if not, tell them you'll send a payment link on WhatsApp to finish.",
+        "faqs": ""
+      },
+      "on_call_tools": [
+        {
+          "name": "confirm_order",
+          "method": "POST",
+          "api_url": "{BASE}/order/confirm",
+          "body": { "phone": "@{{mobile_number}}" },
+          "_body_note": "Keyed off mobile_number only. delivery_slot is agent-captured (not picker-visible), so it is confirmed verbally and the mock returns a default eta; the spoken slot uses the @{{delivery_slot}} custom var, which IS populated because the agent captured it.",
+          "response_jq": { "order_id": ".order_id" },
+          "timeout_sec": 10,
+          "trigger_condition": "Only after an explicit yes AND rx cleared.",
+          "on_failure": { "spoken_line": "I'm having trouble placing the order this second. I don't want to leave it half-done, so I'll send you a payment link on WhatsApp to confirm it there.", "routing": "to:route_confirm" }
+        }
+      ],
+      "end_call_enabled": true,
+      "transitions": [ { "to": "route_confirm" } ],
+      "failure_handling": { "silence": "Do not confirm on silence; re-ask for an explicit yes.", "gibberish": "Re-ask for confirmation.", "off_topic": "Steer back once.", "hostility": "De-escalate, offer opt-out, end." }
+    },
+    {
+      "node_id": "route_confirm",
+      "node_type": "logic_router",
+      "node_name": "Branch on order result",
+      "conditions": [
+        { "when": "order_id is present (confirmed)", "to": "wrap_speak" },
+        { "when": "order_id is empty (500/failure)", "to": "wrap_speak_fallback" }
+      ],
+      "fallback_to": "wrap_speak_fallback"
+    },
+    {
+      "node_id": "rx_branch_agent",
+      "node_type": "agent",
+      "node_name": "Prescription-required branch (never confirms)",
+      "purpose": "Explain the Rx requirement and offer upload link + pharmacist callback. Never places the order. Also the safe sink for get_rx_status failure.",
+      "agent_fields": {
+        "objective": "Explain the prescription requirement and offer an upload link or a pharmacist callback. Never place the order.",
+        "response_guidelines": "Never place the order. Never give medical advice. Keep the AI disclosure and opt-out rules in force. Keep the opening soft — this node is also reached when the Rx check failed, so do not assume the caller definitely has an Rx item; say a prescription check is needed.",
+        "conversation_flow": "Explain calmly that a valid doctor's prescription is needed before this can ship; do NOT place the order. Offer two options: text a secure upload link via WhatsApp (<<api:get_rx_status.rx_upload_url>>), or a pharmacist callback. Use the notify_whatsapp_rx tool if they choose the link; if they want a pharmacist, hand off to schedule a callback.",
+        "faqs": ""
+      },
+      "on_call_tools": [
+        {
+          "name": "notify_whatsapp_rx",
+          "method": "POST",
+          "api_url": "{BASE}/notify/whatsapp",
+          "body": { "phone": "@{{mobile_number}}", "template": "rx_upload" },
+          "_body_note": "Mocked here, but maps to Ringg's native WhatsApp Business integration (sends approved templates mid-call/post-call — platform-ref §14), NOT a permanent stub; pending Meta/BSP template approval. Keyed off mobile_number; upload link derived server-side (rx_upload_url is not picker-visible).",
+          "response_jq": { "queued": ".queued" },
+          "timeout_sec": 10,
+          "trigger_condition": "Caller chooses the upload link.",
+          "on_failure": { "spoken_line": "I'll make sure that upload link reaches you; if it doesn't arrive shortly, a pharmacist will call you.", "routing": "to:callback_action" }
+        }
+      ],
+      "end_call_enabled": true,
+      "transitions": [ { "to": "route_after_rx_branch" } ],
+      "failure_handling": { "silence": "Re-offer the two options once, then default to a callback.", "gibberish": "Re-ask once.", "off_topic": "Steer back once.", "hostility": "De-escalate, offer opt-out, end." }
+    },
+    {
+      "node_id": "route_after_rx_branch",
+      "node_type": "llm_router",
+      "node_name": "Route after Rx branch",
+      "conditions": [
+        { "when": "Caller wants a pharmacist callback", "to": "callback_action" },
+        { "when": "Caller will use the upload link", "to": "wrap_speak" }
+      ],
+      "fallback_to": "wrap_speak"
+    },
+    {
+      "node_id": "callback_action",
+      "node_type": "action",
+      "node_name": "Schedule callback",
+      "purpose": "Book a callback for not-now, pharmacist follow-up, or Rx callback.",
+      "api": {
+        "name": "schedule_callback",
+        "method": "POST",
+        "api_url": "{BASE}/callback/schedule",
+        "body": { "phone": "@{{mobile_number}}" },
+        "_body_note": "Keyed off mobile_number only; the preferred time is captured verbally and the mock returns a default slot (slot_iso/delivery_slot are not picker-visible).",
+        "response_jq": { "scheduled": ".scheduled | tostring" },
+        "timeout_sec": 10
+      },
+      "on_failure": { "spoken_line": "I've noted your preferred time and we'll call you then.", "routing": "to:wrap_speak" },
+      "transitions": [ { "to": "wrap_speak" } ]
+    },
+    {
+      "node_id": "wrap_speak",
+      "node_type": "speak",
+      "node_name": "Wrap up (success/neutral)",
+      "language": "English",
+      "phrase": "Thanks for your time, dhanyavaad! You'll get what we agreed shortly. Goodbye.",
+      "interruptible": true,
+      "transitions": [ { "to": "end_call" } ]
+    },
+    {
+      "node_id": "wrap_speak_fallback",
+      "node_type": "speak",
+      "node_name": "Wrap up (order failed - WhatsApp fallback)",
+      "language": "English",
+      "phrase": "I'll send that payment link to your number now so you can finish the order. Shukriya, and have a good day.",
+      "interruptible": true,
+      "transitions": [ { "to": "end_call" } ]
+    },
+    {
+      "node_id": "end_call",
+      "node_type": "end",
+      "node_name": "End",
+      "purpose": "Terminal node for all outcomes: order_confirmed, callback_scheduled, rx_blocked, declined, dnd_optout, dropped."
+    }
+  ],
+  "custom_analysis_fields": [
+    { "name": "right_party", "type": "Boolean", "prompt": "Did the person confirm they are the intended callee?" },
+    { "name": "cart_presented", "type": "Boolean", "prompt": "Did the agent present the cart contents and value?" },
+    { "name": "primary_objection", "type": "String", "prompt": "The main objection raised: price, trust, timing, already_bought, or other." },
+    { "name": "coupon_offered", "type": "Boolean", "prompt": "Did the agent offer a discount coupon?" },
+    { "name": "coupon_accepted", "type": "Boolean", "prompt": "Did the customer accept the coupon?" },
+    { "name": "rx_blocked", "type": "Boolean", "prompt": "Was order confirmation correctly withheld due to an unverified prescription item?" },
+    { "name": "language_used", "type": "String", "prompt": "Primary language used by the customer: english, hindi, or hinglish." },
+    { "name": "outcome", "type": "String", "prompt": "Final outcome: order_confirmed, callback_scheduled, rx_blocked, already_completed (order was already placed — caught by the order-status gate), declined, dnd_optout, or dropped." },
+    { "name": "last_stage_reached", "type": "String", "prompt": "The furthest funnel stage reached in this call." },
+    { "name": "recovered_value", "type": "String", "prompt": "Rupee value recovered if an order was confirmed, else 0. String kept as-built; Number type is available (platform-ref §7) if typed arithmetic is wanted later." },
+    { "name": "handled_end_to_end", "type": "Boolean", "prompt": "Was the call resolved to a clear outcome without needing human intervention?" }
+  ],
+  "metrics_instrumentation": {
+    "funnel_stages": [
+      { "stage": "call_connected", "measured_by": "node_checkpoint:intro_agent" },
+      { "stage": "right_party_confirmed", "measured_by": "right_party" },
+      { "stage": "cart_presented", "measured_by": "cart_presented" },
+      { "stage": "objection_surfaced", "measured_by": "primary_objection" },
+      { "stage": "outcome", "measured_by": "outcome" }
+    ]
+  },
+  "kb_suggestions": [
+    "Pharmacy delivery zones and ETAs (for factual ETA statements only).",
+    "Return/refund policy summary (factual, non-medical)."
+  ],
+  "output_mode": "workflow",
+  "grounding_gaps": [
+    { "needed": "Collect node internal fields (variable/type/re-ask)", "reference_status": "available-but-unopened", "closest_supported": "capture values inside Agent nodes (delivery_slot handled in confirm_agent)", "action": "verify while building — TO_VERIFY item 5" },
+    { "needed": "Multi-Prompt inbound toggle for outbound_inbound continuation", "reference_status": "unverified for workflow (confirmed for single-prompt)", "closest_supported": "build outbound Day-0; mark inbound leg pending", "action": "TO_VERIFY item 12" },
+    { "needed": "Transfer-to-human node", "reference_status": "absent from palette", "closest_supported": "pharmacist callback via schedule_callback Action", "action": "TO_VERIFY item 7" }
+  ]
+}

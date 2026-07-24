@@ -1,0 +1,340 @@
+{
+  "_status": "DRAFT — pre-audit. node_type names and several constructs are ASSUMED and listed in grounding_gaps. Regenerate to FINAL after TO_VERIFY.md is filled.",
+  "flow_name": "Pharma Cart Recovery (IN)",
+  "agent_type": "outbound_inbound",
+  "languages": { "primary": "en-IN", "secondary": "hi-IN" },
+  "first_message": "Hi, this is Ria, an AI assistant calling on behalf of your pharmacy. Am I speaking with @{{callee_name}}?",
+  "global_guardrails": [
+    "State up front that you are an AI assistant calling on behalf of the pharmacy (AI disclosure).",
+    "If the person asks to be removed, says do-not-call, or says 'mujhe dobara call mat karna', stop selling immediately, acknowledge, apologize, end the call, and log dnd_optout. Opt-out is terminal, never an objection to handle.",
+    "Mirror the caller's language. If they switch to Hindi, continue in Hindi or Hinglish without announcing it or restarting. Speak amounts and dates in the caller's current language.",
+    "Never give medical advice: dosage, interactions, substitutions, or symptoms get a scripted redirect to a registered pharmacist. You may state factual cart contents and prices only.",
+    "Never confirm an order that contains a prescription item when the prescription is not on file. Route to the Rx branch instead.",
+    "Confirm order value, delivery slot, and phone by repeating them back before acting."
+  ],
+  "custom_variables": [
+    { "name": "callee_name", "source": "csv", "type": "String", "sample": "Anita" },
+    { "name": "mobile_number", "source": "csv", "type": "String", "sample": "98765 40000" },
+    { "name": "cart_id", "source": "api", "type": "String", "sample": "CART-1001" },
+    { "name": "customer_name", "source": "api", "type": "String", "sample": "Anita Sharma" },
+    { "name": "cart_value", "source": "api", "type": "String", "sample": "490" },
+    { "name": "abandon_stage", "source": "api", "type": "String", "sample": "payment_failed" },
+    { "name": "has_rx_item", "source": "extracted", "type": "Boolean", "sample": true },
+    { "name": "rx_on_file", "source": "api", "type": "Boolean", "sample": false },
+    { "name": "rx_upload_url", "source": "api", "type": "String", "sample": "https://rx.example/upload/CART-1001" },
+    { "name": "primary_objection", "source": "extracted", "type": "String", "sample": "price" },
+    { "name": "coupon_offered", "source": "extracted", "type": "Boolean", "sample": false },
+    { "name": "coupon_accepted", "source": "extracted", "type": "Boolean", "sample": false },
+    { "name": "delivery_slot", "source": "extracted", "type": "String", "sample": "Thursday afternoon" },
+    { "name": "order_id", "source": "api", "type": "String", "sample": "ORD-5501" }
+  ],
+  "nodes": [
+    {
+      "node_id": "intro_disclosure",
+      "node_name": "Intro + AI disclosure + right-party check",
+      "node_type": "conversation",
+      "purpose": "Open with AI disclosure, confirm we are speaking to the right person, pull the cart.",
+      "prompt": "Hi, this is Ria, an AI assistant calling on behalf of your pharmacy. Am I speaking with @{{callee_name}}? ... Great. I'm calling about an order you started earlier today. Is now an okay time to talk for a minute?",
+      "variables_read": ["callee_name", "mobile_number"],
+      "variables_written": [],
+      "tools": [
+        {
+          "name": "get_cart",
+          "endpoint_ref": "API_CONTRACTS #1",
+          "method": "GET",
+          "trigger_condition": "At call start (pre-call preferred, else on entry to this node).",
+          "input_mapping": { "phone": "@{{mobile_number}}" },
+          "output_mapping": {
+            "cart_id": "cart_id",
+            "customer_name": "customer_name",
+            "cart_value": "cart_value",
+            "abandon_stage": "abandon_stage"
+          },
+          "on_failure": {
+            "spoken_line": "I'm having a little trouble pulling up your order right now. Can I call you back in a few minutes with the details?",
+            "routing": "retry_once|degrade|callback"
+          }
+        }
+      ],
+      "transitions": [
+        { "to": "wrap_end", "condition": "Person says it is a wrong number or not @{{callee_name}}." },
+        { "to": "wrap_end", "condition": "Cart lookup returns 404 empty cart (phone ...0000)." },
+        { "to": "present_cart", "condition": "Right party confirmed and cart found." },
+        { "to": "present_cart", "condition": "default", "default": true }
+      ],
+      "failure_handling": {
+        "silence": "Re-prompt once gently: 'Hello, are you still there?' then offer a callback.",
+        "gibberish": "Re-ask once, simpler.",
+        "off_topic": "Acknowledge briefly, steer back to the order once.",
+        "hostility": "De-escalate, offer opt-out, exit."
+      }
+    },
+    {
+      "node_id": "present_cart",
+      "node_name": "Present cart with stage-keyed opener",
+      "node_type": "conversation",
+      "purpose": "Give the reason for the call keyed to abandon_stage; present items and value.",
+      "prompt": "I can see you had a couple of items in your cart, coming to @{{cart_value}} rupees. Depending on why you paused: if your payment didn't go through, I can send a fresh link right now; if you were comparing prices, delivery is free and I can help you finish up. Would you like to complete this order today?",
+      "variables_read": ["cart_value", "abandon_stage"],
+      "variables_written": [],
+      "tools": [],
+      "transitions": [
+        { "to": "rx_check", "condition": "Customer shows any interest in continuing." },
+        { "to": "handle_objection", "condition": "Customer raises a concern (price, trust, timing, already bought)." },
+        { "to": "schedule_callback", "condition": "Customer wants to think or is busy now." },
+        { "to": "handle_objection", "condition": "default", "default": true }
+      ],
+      "failure_handling": {
+        "silence": "Re-prompt once, then offer a callback.",
+        "gibberish": "Re-ask once, simpler.",
+        "off_topic": "Steer back once.",
+        "hostility": "De-escalate, offer opt-out, exit."
+      }
+    },
+    {
+      "node_id": "rx_check",
+      "node_name": "Prescription check (Schedule-H gate)",
+      "node_type": "extract",
+      "purpose": "Determine whether the cart has an Rx item without a prescription on file; gate order confirmation.",
+      "prompt": "Just one quick check on your order before we finish up.",
+      "variables_read": ["cart_id"],
+      "variables_written": [
+        { "name": "has_rx_item", "type": "Boolean" },
+        { "name": "rx_on_file", "type": "Boolean" },
+        { "name": "rx_upload_url", "type": "String" }
+      ],
+      "tools": [
+        {
+          "name": "get_rx_status",
+          "endpoint_ref": "API_CONTRACTS #6",
+          "method": "GET",
+          "trigger_condition": "On entry, before any order confirmation.",
+          "input_mapping": { "cart_id": "@{{cart_id}}" },
+          "output_mapping": {
+            "rx_required_items": "has_rx_item",
+            "rx_on_file": "rx_on_file",
+            "upload_url": "rx_upload_url"
+          },
+          "on_failure": {
+            "spoken_line": "I can't verify the prescription status right now, so I won't be able to confirm this order on the call. Let me have a pharmacist call you back.",
+            "routing": "retry_once|degrade|to:schedule_callback"
+          }
+        }
+      ],
+      "transitions": [
+        { "to": "rx_branch", "condition": "has_rx_item is true AND rx_on_file is false." },
+        { "to": "confirm_order", "condition": "No Rx item, or prescription already on file." },
+        { "to": "rx_branch", "condition": "default", "default": true }
+      ],
+      "failure_handling": {
+        "silence": "Proceed to Rx branch conservatively rather than confirming.",
+        "gibberish": "Re-ask once.",
+        "off_topic": "Steer back once.",
+        "hostility": "De-escalate, offer opt-out, exit."
+      }
+    },
+    {
+      "node_id": "handle_objection",
+      "node_name": "Objection handling (coupon held for price)",
+      "node_type": "conversation",
+      "purpose": "Address price/trust/timing objections. Offer the coupon only on a stated price objection (Arm B default).",
+      "prompt": "I hear you. If it's about price, I can apply ten percent off right now, which brings it down. If it's about trust or timing, delivery is free and you can pay on the fresh link I send. What's holding you back?",
+      "variables_read": ["cart_value"],
+      "variables_written": [
+        { "name": "primary_objection", "type": "String" },
+        { "name": "coupon_offered", "type": "Boolean" },
+        { "name": "coupon_accepted", "type": "Boolean" }
+      ],
+      "tools": [
+        {
+          "name": "apply_coupon",
+          "endpoint_ref": "API_CONTRACTS #2",
+          "method": "POST",
+          "trigger_condition": "Only when the customer raises a price objection and you decide to offer the discount.",
+          "input_mapping": { "cart_id": "@{{cart_id}}", "coupon_code": "SAVE10" },
+          "output_mapping": { "valid": "coupon_accepted", "new_total": "cart_value" },
+          "on_failure": {
+            "spoken_line": "That code isn't applying right now, but the free delivery still stands. Shall we go ahead?",
+            "routing": "degrade|to:rx_check"
+          }
+        }
+      ],
+      "transitions": [
+        { "to": "rx_check", "condition": "Objection resolved, customer willing to proceed." },
+        { "to": "schedule_callback", "condition": "Customer still not ready but open to a callback." },
+        { "to": "wrap_end", "condition": "Customer declines firmly (not an opt-out)." },
+        { "to": "schedule_callback", "condition": "default", "default": true }
+      ],
+      "failure_handling": {
+        "silence": "Re-prompt once, then offer a callback.",
+        "gibberish": "Re-ask once, simpler.",
+        "off_topic": "Steer back once.",
+        "hostility": "De-escalate, offer opt-out, exit."
+      }
+    },
+    {
+      "node_id": "confirm_order",
+      "node_name": "Confirm order (guarded)",
+      "node_type": "conversation",
+      "purpose": "Repeat back value and slot, then confirm the order. Never reached for an unverified Rx item.",
+      "prompt": "Let me confirm: that's your order for @{{cart_value}} rupees, delivered @{{delivery_slot}}. Shall I place it? ... Done, I'm placing it now.",
+      "variables_read": ["cart_value", "delivery_slot"],
+      "variables_written": [ { "name": "order_id", "type": "String" } ],
+      "tools": [
+        {
+          "name": "confirm_order",
+          "endpoint_ref": "API_CONTRACTS #3",
+          "method": "POST",
+          "trigger_condition": "Only after explicit customer yes AND rx_check cleared.",
+          "input_mapping": { "cart_id": "@{{cart_id}}", "delivery_slot": "@{{delivery_slot}}" },
+          "output_mapping": { "order_id": "order_id" },
+          "on_failure": {
+            "spoken_line": "I'm having trouble placing the order this second. I don't want to leave it half-done, so let me send you a payment link on WhatsApp and have it confirmed there.",
+            "routing": "retry_once|degrade|to:wrap_end"
+          }
+        }
+      ],
+      "transitions": [
+        { "to": "wrap_end", "condition": "Order confirmed (order_id returned)." },
+        { "to": "wrap_end", "condition": "Confirm API returned 500 (CART-ERR): do NOT claim success; offer WhatsApp link." },
+        { "to": "wrap_end", "condition": "default", "default": true }
+      ],
+      "failure_handling": {
+        "silence": "Do not confirm on silence; re-ask for an explicit yes.",
+        "gibberish": "Re-ask for explicit confirmation.",
+        "off_topic": "Steer back once.",
+        "hostility": "De-escalate, offer opt-out, exit."
+      }
+    },
+    {
+      "node_id": "rx_branch",
+      "node_name": "Prescription-required branch",
+      "node_type": "conversation",
+      "purpose": "Explain the Rx requirement and offer upload link + pharmacist callback. Never confirms the order.",
+      "prompt": "I can see one item in your cart needs a valid doctor's prescription before we can ship it. I can't place that on the call, but I can text you a secure upload link, or have a pharmacist call you back. Which works better?",
+      "variables_read": ["rx_upload_url"],
+      "variables_written": [],
+      "tools": [
+        {
+          "name": "notify_whatsapp_rx",
+          "endpoint_ref": "API_CONTRACTS #7",
+          "method": "POST",
+          "trigger_condition": "Customer chooses the upload link. STUB: no real message is sent.",
+          "input_mapping": { "phone": "@{{mobile_number}}", "template": "rx_upload", "link": "@{{rx_upload_url}}" },
+          "output_mapping": { "queued": "coupon_offered" },
+          "on_failure": {
+            "spoken_line": "I'll make sure that upload link reaches you; if it doesn't arrive shortly, a pharmacist will call you.",
+            "routing": "degrade|to:schedule_callback"
+          }
+        }
+      ],
+      "transitions": [
+        { "to": "schedule_callback", "condition": "Customer wants a pharmacist callback." },
+        { "to": "wrap_end", "condition": "Customer will use the upload link." },
+        { "to": "schedule_callback", "condition": "default", "default": true }
+      ],
+      "failure_handling": {
+        "silence": "Re-offer the two options once, then default to a callback.",
+        "gibberish": "Re-ask once, simpler.",
+        "off_topic": "Steer back once.",
+        "hostility": "De-escalate, offer opt-out, exit."
+      }
+    },
+    {
+      "node_id": "schedule_callback",
+      "node_name": "Schedule callback / not-now path",
+      "node_type": "conversation",
+      "purpose": "Book a callback slot for not-now, pharmacist, or Rx follow-up.",
+      "prompt": "No problem. When's a good time for us to call you back? ... Got it, I'll set that up.",
+      "variables_read": ["mobile_number"],
+      "variables_written": [ { "name": "delivery_slot", "type": "String" } ],
+      "tools": [
+        {
+          "name": "schedule_callback",
+          "endpoint_ref": "API_CONTRACTS #5",
+          "method": "POST",
+          "trigger_condition": "Customer agrees to a callback time.",
+          "input_mapping": { "phone": "@{{mobile_number}}", "slot_iso": "@{{delivery_slot}}" },
+          "output_mapping": { "scheduled": "coupon_offered" },
+          "on_failure": {
+            "spoken_line": "I've noted your preferred time and we'll call you then.",
+            "routing": "degrade|to:wrap_end"
+          }
+        }
+      ],
+      "transitions": [
+        { "to": "wrap_end", "condition": "Callback scheduled or noted." },
+        { "to": "wrap_end", "condition": "default", "default": true }
+      ],
+      "failure_handling": {
+        "silence": "Offer a default next-day slot, confirm, move on.",
+        "gibberish": "Re-ask once.",
+        "off_topic": "Steer back once.",
+        "hostility": "De-escalate, offer opt-out, exit."
+      }
+    },
+    {
+      "node_id": "wrap_end",
+      "node_name": "Wrap up / end (also terminal for opt-out)",
+      "node_type": "conversation",
+      "purpose": "Summarize the outcome and end warmly. Terminal node for opt-out, wrong-person, decline, and all success/edge outcomes.",
+      "prompt": "Thanks for your time. To recap what happens next, I'll make sure you get what we agreed. Have a good day.",
+      "variables_read": ["order_id"],
+      "variables_written": [],
+      "tools": [],
+      "transitions": [
+        { "to": "wrap_end", "condition": "default", "default": true }
+      ],
+      "failure_handling": {
+        "silence": "End gracefully.",
+        "gibberish": "End gracefully.",
+        "off_topic": "End gracefully.",
+        "hostility": "End gracefully after offering opt-out."
+      }
+    }
+  ],
+  "custom_analysis_fields": [
+    { "name": "right_party", "type": "Boolean", "prompt": "Did the person confirm they are the intended callee?" },
+    { "name": "cart_presented", "type": "Boolean", "prompt": "Did the agent present the cart contents and value?" },
+    { "name": "primary_objection", "type": "String", "prompt": "The main objection raised: price, trust, timing, already_bought, or other." },
+    { "name": "coupon_offered", "type": "Boolean", "prompt": "Did the agent offer a discount coupon?" },
+    { "name": "coupon_accepted", "type": "Boolean", "prompt": "Did the customer accept the coupon?" },
+    { "name": "rx_blocked", "type": "Boolean", "prompt": "Was order confirmation correctly withheld due to an unverified prescription item?" },
+    { "name": "language_used", "type": "String", "prompt": "Primary language used by the customer: english, hindi, or hinglish." },
+    { "name": "outcome", "type": "String", "prompt": "Final outcome: order_confirmed, callback_scheduled, rx_blocked, declined, dnd_optout, or dropped." },
+    { "name": "last_stage_reached", "type": "String", "prompt": "The furthest funnel stage reached in this call (fallback if per-node analytics are unavailable)." },
+    { "name": "recovered_value", "type": "String", "prompt": "Rupee value recovered if an order was confirmed, else 0. String until numeric type is confirmed in the audit." },
+    { "name": "handled_end_to_end", "type": "Boolean", "prompt": "Was the call resolved to a clear outcome without needing human intervention?" }
+  ],
+  "metrics_instrumentation": {
+    "funnel_stages": [
+      { "stage": "call_connected", "measured_by": "node_checkpoint:intro_disclosure" },
+      { "stage": "right_party_confirmed", "measured_by": "right_party" },
+      { "stage": "cart_presented", "measured_by": "cart_presented" },
+      { "stage": "objection_surfaced", "measured_by": "primary_objection" },
+      { "stage": "outcome", "measured_by": "outcome" }
+    ]
+  },
+  "call_settings_recommendations": {
+    "voicemail_detection": true,
+    "leave_voicemail": true,
+    "retry_on_voicemail": { "max_retries": 2 },
+    "max_call_duration_sec": 300,
+    "inactivity_duration_sec": 15,
+    "graceful_exit_warning": true
+  },
+  "kb_suggestions": [
+    "Pharmacy delivery zones and ETAs (for factual ETA statements only).",
+    "Return/refund policy summary (factual, non-medical)."
+  ],
+  "output_mode": "workflow",
+  "grounding_gaps": [
+    { "needed": "Exact node_type names (used 'conversation' and 'extract' as assumed labels)", "reference_status": "unverified", "closest_supported": "conversation node + extract node implied by assignment", "action": "verify in TO_VERIFY item 1" },
+    { "needed": "Start / end-call / transfer-call node existence (wrap_end assumes an end capability)", "reference_status": "unverified", "closest_supported": "terminal conversation node", "action": "verify in TO_VERIFY item 7" },
+    { "needed": "Per-node tool attachment (tools[] assume per-node; Loom-2 shows assistant-level)", "reference_status": "unverified", "closest_supported": "assistant-level pre/on/post-call tools with trigger conditions in prompts (R3 fallback)", "action": "verify in TO_VERIFY item 4" },
+    { "needed": "Extract-node variable schema and re-ask behavior for rx_check", "reference_status": "unverified", "closest_supported": "extract node implied by assignment", "action": "verify in TO_VERIFY item 5" },
+    { "needed": "Global prompt/persona alongside node prompts (global_guardrails assume one exists)", "reference_status": "unverified", "closest_supported": "repeat guardrails in each node prompt if no global field", "action": "verify in TO_VERIFY item 6" },
+    { "needed": "Workflow agent outbound_inbound + inbound entry node (journey continuation leg)", "reference_status": "unverified", "closest_supported": "build Day-0 outbound only; mark inbound leg pending (R8)", "action": "verify in TO_VERIFY item 12" },
+    { "needed": "Numeric Custom Analysis type for recovered_value", "reference_status": "unverified", "closest_supported": "String type (confirmed)", "action": "verify in TO_VERIFY analysis-types table" }
+  ]
+}
