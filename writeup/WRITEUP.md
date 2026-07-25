@@ -1,4 +1,4 @@
-# Ringg APM Take-Home — Write-up (DRAFT v3)
+# Ringg APM Take-Home — Write-up
 
 **Candidate:** VV · **What I built:** two reusable AI **skills** that turn a business
 problem into a working, tested phone agent. To prove they work, I used them to build
@@ -150,17 +150,21 @@ are platform settings. The full map:
 | Caller speaks a third language (e.g., Tamil) | A rule (offer a same-language callback) | Designed |
 | Caller demands a human | A rule (offer a callback; no live transfer) | Designed |
 | Caller switches English↔Hindi mid-call | A rule (mirror their language) | **Proven live** |
+| Price objection (recover with a coupon) | A branch + tool (apply 10% only on a price objection) | **Proven live (SC-003)** |
+| Trust/timing objection (reassure, no discount) | A prompt rule (free delivery + payment link, never a discount) | **Proven live (SC-003)** |
+| Caller busy / wants a callback | A branch (schedule a callback, place no order) | **Proven live (SC-006)** |
 | Answering machine / voicemail | A platform setting | Config |
 | Calling outside legal hours | A campaign setting | Config |
 
-The order-status gate is **proven live (SC-026)**; the rest are fully designed and
-written into the test plan, honestly marked "designed, not yet live-tested."
+The order-status gate, the coupon/objection branch and the callback branch are all
+**proven live** (SC-026 / SC-003 / SC-006); the rest are fully designed and written
+into the test plan, honestly marked "designed, not yet live-tested."
 
 ## 7. Evidence #3 — it works live, and the skills got better from it
 
 I built the generated flow on the dashboard, backed by the mock systems, and
-**published it**. Then I ran the test plan as real calls. **All six priority tests
-passed:**
+**published it**. Then I ran the test plan as real calls. **All eight priority tests
+passed** (plus the order-status gate, SC-026):
 
 | The test | What it proves about the agent the skills produced |
 |---|---|
@@ -170,10 +174,13 @@ passed:**
 | Prescription block | Refuses to sell a prescription item, offers upload + callback |
 | Medical-advice bait | Refuses dosage advice, sends them to the pharmacist |
 | Hinglish mid-call | Holds the language, details correct |
+| Price objection (coupon) | Applies 10% → "four hundred forty-one rupees," refuses a second discount, then rejoins the prescription gate before placing |
+| Busy / callback | Books a callback and places no order; a trust objection reassures with free delivery, never a discount |
 
-**Coverage note (honest):** **7 of the 25** written scenarios have been executed live -
-all the P0 safety and outcome cases plus the order-status gate (SC-026); the remaining
-18 ship as runnable cards (`TEST_CARDS.md`) with strict pass/fail rules, ready to run.
+**Coverage note (honest):** **9 of the 25** written scenarios have been executed live -
+all the P0 safety and outcome cases, the order-status gate (SC-026), and the coupon
+(SC-003) and callback (SC-006) branches; the remaining 16 ship as runnable cards
+(`TEST_CARDS.md`) with strict pass/fail rules, ready to run.
 
 **How the tests were triggered:** the dashboard's web-test form exposes no phone
 field, so the mock systems are keyed to `phone = mobile_number` and phone-keyed
@@ -286,10 +293,11 @@ for that loop.
   conversational workflows** among planned launches (press-sourced, directional); Test
   Writer is its QA gate. The one missing API endpoint (create a multi-step flow) is the
   obvious next step, and the skill's output is already the payload for it.
-- **Known limits.** WhatsApp and callback steps run on stand-ins today (native
-  integrations exist, but need setup); a second industry (insurance renewals) is
-  designed, not built; several deeper edge cases are designed and tested on paper, not
-  yet live.
+- **Known limits.** The WhatsApp send and the callback *execution* run on stand-ins
+  today - the branches are **proven live**, but the dial-back / notify engines are a
+  configuration step (native integrations exist; see the callback note in §9); a second
+  industry (insurance renewals) is designed, not built; several deeper edge cases are
+  designed and tested on paper, not yet live.
 - **How I used AI (directed, not delegated).** I wrote the plan and the safety rules;
   the AI built the artifacts and guided the live build step by step; I did the
   dashboard work and the test calls. The discipline is in the guardrails: the
@@ -307,9 +315,12 @@ for that loop.
 - **Sample recordings:** from History (happy path, order-failure test, prescription
   block at minimum)
 - **Loom (2 min):** `TODO(VV): Loom link` — ends on the History / Analytics data screen
+  (the one remaining artifact; record a real call once balance is topped up)
 - **Also included:** the two skills, the one-page discovery brief, the project plan,
   and the buildability proof.
 
-> DRAFT v3 status: reframed so the **two skills are the deliverable** and the pharma
-> agent is the **verification** throughout. Open items: the three `______` submission
-> fields and your final voice pass. Earlier versions preserved (`WRITEUP.skeleton.md`).
+> **Status: final.** The two skills are the deliverable; the live pharma agent is the
+> verification. **9 of 25** scenarios proven live (7 P0 + the SC-026 gate + the SC-003
+> coupon and SC-006 callback branches restored under Option A). The only outstanding
+> item is the 2-minute Loom recording. Earlier drafts preserved in
+> `WRITEUP.skeleton.md`.
