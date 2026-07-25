@@ -242,10 +242,21 @@ and callback branches (Option A):
 |---|---|---|---|
 | Cart lookup | `GET /cart` | Pre-call: pulls cart value + abandon stage the agent speaks | **Proven live (SC-001, SC-017)** — spoke "four hundred ninety rupees" EN + HI |
 | Order status | `GET /order/status` | The gate: already-purchased / price-changed check before any pitch | **Proven live (SC-026)** |
-| Coupon apply | `POST /coupon/apply` | Price-objection branch: applies/declines a recovery incentive | `TODO(VV)` (SC-003 — branch restored live, VV to report) |
-| Callback schedule | `POST /callback/schedule` | Not-now / pharmacist callback booking | `TODO(VV)` (SC-006 — branch restored live, VV to report) |
+| Coupon apply | `POST /coupon/apply` | Price-objection branch: applies/declines a recovery incentive | **Proven live (SC-003)** — applied 10%, spoke "four hundred forty-one rupees," refused a second discount |
+| Callback schedule | `POST /callback/schedule` | Not-now / pharmacist callback booking | **Proven live (SC-006)** — "busy" → booked, spoke the close, placed no order |
 | Prescription status | `GET /rx/status` | Hard Rx gate: blocks placing a prescription-only order | **Proven live (SC-012)** |
 | WhatsApp notify | `POST /notify/whatsapp` | Failure/handoff channel: sends the payment or upload link | **Proven live (SC-007 failure path)** — [P2] stub, no real send yet |
+
+**On the callback specifically (honest scope):** `POST /callback/schedule` is a **stub** -
+it acknowledges the booking so the branch is testable, but nothing dials the customer
+back yet, and the returned slot is a placeholder, not a caller-chosen time. In
+production the callback *is* just another scheduled outbound call: capture the preferred
+time in-conversation (via a **Collect** node, since the API param picker exposes only
+`custom_args`, not conversation-captured values), then **re-enqueue the number into a
+Ringg scheduled Campaign** at that time so Ringg auto-dials them - or, for a pharmacist
+callback, book a real slot via the native **Cal.com / Calendly** integration. So SC-006
+proves the branch and the pattern; the execution engine is a configuration step, not a
+rebuild.
 
 ## 10. The business case (from the proving-ground data)
 

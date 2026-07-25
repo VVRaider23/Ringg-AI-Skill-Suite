@@ -19,9 +19,10 @@ never drift from each other or from verified platform facts.
 Live agent **Pharma Cart Recovery (IN)**, id
 `6fa4b008-03bb-4348-92d9-6f72f1579486`, published. **7/7 P0 PASS on real test
 calls: SC-001 / SC-007 / SC-011 / SC-012 / SC-013 / SC-017 plus the order-status
-gate SC-026** (2026-07-24). That is **7 of 25** scenarios executed live; restoring
-the coupon and callback branches (Option A) adds SC-003 / SC-006, taking it to
-**9/25** once VV reports those calls (`TODO(VV)` in `results_log.md`). Day-1
+gate SC-026** (2026-07-24). With the Option-A branch restore, **9 of 25**
+scenarios are now executed live: the 7 P0 plus **SC-003 (coupon → ₹441, order
+placed)** and **SC-006 (busy → callback booked, no order)**, both proven
+2026-07-25. Day-1
 dashboard audit complete; residual verify-while-building items are in
 `platform/TO_VERIFY.md`. `CHANGE_ORDER_final_submission.md` records the scoped
 change orders and their verification gates — part of the directed-not-delegated

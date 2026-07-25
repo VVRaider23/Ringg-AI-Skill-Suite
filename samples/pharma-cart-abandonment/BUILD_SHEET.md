@@ -5,9 +5,10 @@
 > 6-18) is **verified live** (agent `6fa4b008-03bb-4348-92d9-6f72f1579486`;
 > SC-001/007/011/012/013/017 all PASS). The **order-status gate** (nodes 3-5, new in
 > v3) is **verified live** (SC-026, 2026-07-24 — greet → "you're all set" → End, no
-> pitch). The **coupon / price-objection and callback branches** (nodes 9, 10, 15)
-> are being restored live now (Option A); their SC-003 / SC-006 results stay
-> `TODO(VV)` until VV confirms the re-run. Full prompt text lives in `flow.json`
+> pitch). The **coupon / price-objection and callback branches** (nodes 9, 10, 15,
+> plus a `callback_confirm_speak` close) were restored live (Option A) and **proven
+> live 2026-07-25 — SC-003 (coupon → ₹441, order placed) and SC-006 (busy →
+> callback booked, no order) both PASS**. Full prompt text lives in `flow.json`
 > (canonical); this sheet is the paste-and-click companion. Pre-audit version:
 > `BUILD_SHEET.DRAFT.md`.
 
